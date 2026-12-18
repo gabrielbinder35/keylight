@@ -122,7 +122,9 @@ export class Stage {
     ctx.globalAlpha = 1; ctx.fillRect(0, hitY - 3, w, 3);
 
     const hints = new Set(session.hints(t)), next = new Set(session.config.mode === 'wait' ? session.step?.pitches : []);
+    const heard = waiting ? session.presses : new Map(); // chord notes already in, while the rest are waited for
     const paint = (p) => {
+      if (heard.has(p)) return { color: COLORS.great, strength: 0.85 };
       if (hints.has(p)) return { color: COLORS.hint, strength: 0.35 + 0.65 * pulse };
       if (held.has(p)) return { color: held.get(p), strength: 0.9 };
       if (lit.has(p)) return { color: lit.get(p).color, strength: 0.75 };

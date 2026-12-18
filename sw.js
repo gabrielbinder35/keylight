@@ -1,5 +1,5 @@
 // Keeps a full copy of the app for offline use. Online, the newest files are used.
-const CACHE = 'keylight-v1';
+const CACHE = 'keylight-v2';
 const FILES = ['./', 'manifest.webmanifest', 'css/app.css', 'icons/180.png', 'icons/192.png', 'icons/512.png',
   ...['app', 'audio', 'dom', 'draw', 'input', 'mic-worker', 'mic-worklet', 'play', 'store'].map((f) => `js/${f}.js`),
   ...['chords', 'detector', 'midifile', 'music', 'musicxml', 'notation', 'planner', 'scoring', 'session', 'songs'].map((f) => `js/core/${f}.js`)];

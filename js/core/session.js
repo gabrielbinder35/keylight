@@ -16,7 +16,7 @@ export const defaultConfig = () => ({
   countIn: 4, // beats
   hintDelay: 0.9, // seconds of waiting before the hint keyboard appears
   accompany: true, // play the hand you are not practising
-  partialChords: false, // accept all but one note of big chords (helps the microphone)
+  partialChords: false, // forgive chords the microphone only partly hears: all but one note, or any part three times
   input: 'midi', // 'midi' | 'mic' | 'touch'
   chordTolerance: 0.035, // notes closer together than this are one step
 });
@@ -58,6 +58,7 @@ export class Session {
     this.loopPass = 1;
     this.judged = new Map();
     this.presses = new Map(); // pitch -> real time pressed, for the current step
+    this.strikes = new Map(); // pitch -> { count, last }, for the current step
     this.recentMisses = [];
     this.events = [];
     this.wrongDuringWait = false;
@@ -132,8 +133,11 @@ export class Session {
     if (step.pitches.includes(pitch)) {
       if (this.frozen === null && step.time - s > EARLIEST * this.tempo) return;
       if (!this.presses.has(pitch)) this.presses.set(pitch, real);
+      const strike = this.strikes.get(pitch) ?? { count: 0, last: -Infinity };
+      if (real - strike.last > 0.2) this.strikes.set(pitch, { count: strike.count + 1, last: real });
       const need = step.pitches.length, have = step.pitches.filter((p) => this.presses.has(p)).length;
-      if (have === need || (this.config.partialChords && need >= 3 && have >= need - 1)) this.#completeStep(step, real);
+      const forgiven = this.config.partialChords && ((need >= 3 && have >= need - 1) || (need > 1 && this.strikes.get(pitch).count >= 3));
+      if (have === need || forgiven) this.#completeStep(step, real);
     } else if (!this.#recentlyJudged(pitch, s) && this.#wrong(pitch, s)) this.wrongDuringWait = true;
   }
   #wrong(pitch, s) {
@@ -142,14 +146,21 @@ export class Session {
     this.events.push({ type: 'wrong', pitch });
     return true;
   }
-  #completeStep(step, real) {
+  /** Moves past the step the music is waiting on. Its unplayed notes count as missed. */
+  skip(real) {
+    if (this.config.mode === 'wait' && this.waiting && this.step) this.#completeStep(this.step, real, true);
+  }
+  #completeStep(step, real, skipped = false) {
     const due = this.frozen !== null ? this.waitSince : this.realTime(step.time);
     for (const id of step.ids) {
-      const t = this.byId.get(id), offset = (this.presses.get(t.pitch) ?? real) - due;
+      const t = this.byId.get(id);
+      if (skipped && !this.presses.has(t.pitch)) { this.#judge(t, 'miss', null); continue; }
+      const offset = (this.presses.get(t.pitch) ?? real) - due;
       this.#judge(t, judgeOffset(this.config.windows, offset), offset);
     }
     this.events.push({ type: 'step', index: step.index });
     this.presses.clear();
+    this.strikes.clear();
     this.wrongDuringWait = false;
     this.stepCursor++;
     if (this.frozen !== null) {
@@ -203,6 +214,7 @@ export class Session {
     this.stepCursor = lowerBound(this.steps, s, (x) => x.time);
     this.autoCursor = lowerBound(this.autoplay, s, (x) => x.time);
     this.presses.clear();
+    this.strikes.clear();
     this.frozen = this.waitSince = null;
     this.finished = false;
   }

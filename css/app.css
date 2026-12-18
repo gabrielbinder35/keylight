@@ -124,6 +124,7 @@ select, .text { background: var(--high); border: 0; border-radius: 12px; min-hei
 .bar { height: 3px; background: var(--high); flex: none; }
 .bar i { display: block; height: 100%; background: var(--teal); transform: scaleX(0); transform-origin: left; }
 .stage { flex: 1; min-height: 0; width: 100%; display: block; touch-action: none; }
+.skip { position: absolute; z-index: 1; top: calc(var(--top) + 64px); left: 50%; transform: translateX(-50%); min-height: 44px; padding: 0 18px; border-radius: 99px; background: rgba(40, 47, 78, .95); font-size: 14px; font-weight: 700; }
 .pause { position: absolute; inset: 0; z-index: 3; overflow: auto; background: rgba(9, 11, 22, .93); display: flex; flex-direction: column; justify-content: safe center; gap: 14px; padding: calc(var(--top) + 16px) max(22px, calc(50% - 210px)) calc(var(--bottom) + 16px); }
 .pause h2 { font-size: 28px; }
 

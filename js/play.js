@@ -9,6 +9,8 @@ import { Planner, gridFor, fitRange } from './core/planner.js';
 import { WINDOWS } from './core/scoring.js';
 import { pitchRange, prefersFlats, difficulty } from './core/music.js';
 
+const SKIP_AFTER = 5; // seconds of waiting before the way out appears
+
 /**
  * Runs one play-through inside `root`. Calls `onexit({ reason, seconds, result })` once, where reason is
  * 'finished' or 'quit'; `onrestart` when the player asks to start over.
@@ -22,9 +24,10 @@ export function play(root, song, options, { onexit, onrestart }) {
   const planner = new Planner(session, { metronome: settings.metronome, guide: settings.guide });
   const canvas = h('canvas.stage', { role: 'img', 'aria-label': 'Falling notes above a piano keyboard' });
   const score = h('b', {}, '0'), combo = h('span.combo'), bar = h('i'), tempoText = h('span.tempo');
+  const skip = h('button.skip', { hidden: true, onclick: () => { skip.hidden = true; session.skip(now()); tick(); } }, 'Skip this one');
   const el = h('main.play', {},
     h('header.hud', {}, h('button.icon', { 'aria-label': 'Pause', onclick: () => pause() }, icon('pause')), h('div.score', {}, score, combo), tempoText),
-    h('div.bar', {}, bar), canvas);
+    h('div.bar', {}, bar), canvas, skip);
   root.replaceChildren(el);
 
   const stage = new Stage(canvas, {
@@ -77,6 +80,7 @@ export function play(root, song, options, { onexit, onrestart }) {
     const t = now();
     for (const [p, v] of lit) if (v.until < t) lit.delete(p);
     stage.draw(t, held, lit);
+    skip.hidden = !(session.waiting && options.mode === 'wait' && t - session.waitSince > SKIP_AFTER);
     bar.style.transform = `scaleX(${session.progress(t)})`;
     if (audio.ctx?.state !== 'running' && !session.paused && t - lastWarning > 2) { lastWarning = t; audio.ctx?.resume?.().catch(() => {}); }
     raf = requestAnimationFrame(frame);
