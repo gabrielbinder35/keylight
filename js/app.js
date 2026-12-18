@@ -6,10 +6,11 @@ import { play } from './play.js';
 import { settings, profile, saveSettings, saveProfile, loadSongs, saveSong, saveSongs, deleteSong } from './store.js';
 import { TIERS, BUILT_IN } from './core/songs.js';
 import { difficulty, difficultyLabel, durationSeconds, keyAt, keyName, measureStarts, measureBeats, timeSigAt, tsName } from './core/music.js';
-import { applyResult, practiced, recordImport, gradeFor, totalStars, levelFor, levelTitle, xpForLevel, currentStreak, dayKey, ACHIEVEMENTS } from './core/scoring.js';
+import { applyResult, bestOf, songsPlayed, practiced, recordImport, gradeFor, totalStars, levelFor, levelTitle, xpForLevel, currentStreak, dayKey, ACHIEVEMENTS } from './core/scoring.js';
 import { parseMidi, defaultAssignment, songFromMidi } from './core/midifile.js';
 import { importMusicXML } from './core/musicxml.js';
 import { readPack, groupSongs } from './core/pack.js';
+import { LEVELS, versions, versionFor } from './core/levels.js';
 
 const root = document.getElementById('app');
 const isPhone = /iPhone|iPad|Android/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -43,11 +44,14 @@ const page = (title, back, ...content) => show(h('main.page.sub', {}, h('header.
 
 // ---- Journey ----
 
+/** The version of a song that opens first. The Journey is already graded, so its songs have only one. */
+const chosen = (song) => (BUILT_IN.includes(song) ? song : versionFor(song, settings.level));
+
 function songRow(song, { locked = false, extra } = {}) {
-  const best = profile.bests[song.id], level = difficulty(song);
+  const version = chosen(song), best = bestOf(profile, song.id), level = difficulty(version);
   return h('button.song', { disabled: locked, onclick: () => setup(song) },
     h('span.disc', { class: locked ? 'locked' : `level-${Math.ceil(level / 2)}` }, locked ? icon('lock', 18) : String(level)),
-    h('span.grow', {}, h('b', {}, song.title), h('small', {}, [song.artist, difficultyLabel(level), clockText(durationSeconds(song))].filter(Boolean).join(' · '))),
+    h('span.grow', {}, h('b', {}, song.title), h('small', {}, [song.artist, version.level ? `${levelName(version.level)} version` : difficultyLabel(level), clockText(durationSeconds(song))].filter(Boolean).join(' · '))),
     best?.stars ? stars(best.stars) : extra ?? (locked ? null : icon('chevron', 18)));
 }
 
@@ -82,7 +86,7 @@ const openGroups = new Set();
 
 /** One game or album: its songs are drawn when it is opened. */
 function songGroup([name, songs]) {
-  const list = h('div.list'), done = songs.filter((s) => profile.bests[s.id]?.stars).length;
+  const list = h('div.list'), done = songs.filter((s) => bestOf(profile, s.id)?.stars).length;
   const draw = () => { if (!list.childElementCount) list.append(...songs.map((s) => songRow(s))); };
   if (openGroups.has(name)) draw();
   return h('details.group', { open: openGroups.has(name), ontoggle: (e) => { if (e.currentTarget.open) { openGroups.add(name); draw(); } else openGroups.delete(name); } },
@@ -218,12 +222,15 @@ function chooseInput(then) {
 // ---- Song setup ----
 
 const lastOptions = new Map();
+const levelName = (level) => LEVELS.find(([l]) => l === level)[1];
 
-function setup(song) {
+function setup(opened) {
+  const original = opened.of ?? opened, song = opened.of ? opened : chosen(original), offered = BUILT_IN.includes(original) ? {} : versions(original);
   const hands = new Set(song.notes.map((n) => n.hand)), starts = measureStarts(song), first = song.pickup > 0 ? 0 : 1;
-  const o = lastOptions.get(song.id) ?? { mode: 'wait', hands: 'both', tempo: 1, bars: null, speedUp: false };
-  lastOptions.set(song.id, o);
-  const best = profile.bests[song.id], sig = timeSigAt(song, song.pickup), mine = imported.includes(song);
+  const o = lastOptions.get(original.id) ?? { mode: 'wait', hands: 'both', tempo: 1, bars: null, speedUp: false };
+  lastOptions.set(original.id, o);
+  if (o.bars) o.bars = o.bars.map((b) => Math.min(b, starts.length - 1));
+  const best = profile.bests[song.id], sig = timeSigAt(song, song.pickup), mine = imported.includes(original);
   const modeHelp = { wait: 'The music stops on each note until you play it.', perform: 'The music keeps going. Timing counts.', listen: 'Hear it first, with the notes falling.' };
   const help = h('p.dim', {}, modeHelp[o.mode]);
   const bars = h('div');
@@ -242,6 +249,8 @@ function setup(song) {
   page(song.title, () => home(),
     h('p.dim.meta', {}, [song.artist, `${Math.round(song.tempos[0].bpm)} bpm`, tsName(sig), keyName(keyAt(song, 0)), clockText(durationSeconds(song))].filter(Boolean).join(' · ')),
     best && h('div.line.card', {}, stars(best.stars), h('span', {}, `${Math.round(best.accuracy * 100)}% best`), h('span', {}, `${best.plays} ${best.plays === 1 ? 'play' : 'plays'}`)),
+    Object.keys(offered).length > 1 && [segmented('Skill level', LEVELS.filter(([l]) => offered[l]), song.level ?? 'original', (level) => { saveSettings({ level }); setup(original); }),
+      h('p.dim', {}, song.level ? `${song.notes.length.toLocaleString()} of the ${original.notes.length.toLocaleString()} notes. The tune and bass stay, and the rest is left out.` : `All ${song.notes.length.toLocaleString()} notes, as arranged.`)],
     segmented('Mode', [['wait', 'Wait for me'], ['perform', 'Play along'], ['listen', 'Listen']], o.mode, (v) => { o.mode = v; help.textContent = modeHelp[v]; }), help,
     hands.size > 1 && segmented('Hands', [['L', 'Left'], ['both', 'Both hands'], ['R', 'Right']], o.hands, (v) => { o.hands = v; }),
     h('div.card', {},
@@ -250,7 +259,7 @@ function setup(song) {
       toggle('Repeat a section', null, !!o.bars, (v) => { o.bars = v ? [0, Math.min(3, starts.length - 1)] : null; drawBars(); }), bars),
     h('button.row.card', { onclick: () => chooseInput(() => { playWith.textContent = inputName(); }) }, h('span.grow', {}, 'Playing with'), playWith, icon('chevron', 18)),
     song.importNotes && h('p.dim', {}, song.importNotes),
-    mine && h('button.danger', { onclick: () => confirmDelete(song) }, icon('trash', 18), 'Delete song'),
+    mine && h('button.danger', { onclick: () => confirmDelete(original) }, icon('trash', 18), 'Delete song'),
     h('div.dock', {}, h('button.primary', { onclick: () => begin(song, o) }, icon('play', 18), 'Start')));
 }
 
@@ -259,7 +268,7 @@ function confirmDelete(song) {
     h('button.danger', { onclick: async () => {
       await deleteSong(song.id);
       imported = imported.filter((s) => s !== song);
-      delete profile.bests[song.id];
+      for (const id of Object.keys(profile.bests)) if (id.split('~')[0] === song.id) delete profile.bests[id];
       saveProfile();
       home('songs');
     } }, 'Delete'));
@@ -308,7 +317,7 @@ function results(song, o, r, gain) {
   const starRow = h('div.big-stars', { role: 'img', 'aria-label': `${r.stars} of 5 stars` }, Array.from({ length: 5 }, (_, i) => h(i < r.stars ? 'i.on' : 'i', { style: { 'animation-delay': `${0.25 + i * 0.14}s` } }, '★')));
   const tile = (label, value, color) => h('div.tile', {}, h('b', { style: { color } }, String(value)), h('small', {}, label));
   show(h('main.page.sub.results', {},
-    h('p.dim', {}, song.title), h('div.grade', { class: r.accuracy >= 0.88 ? 'gold' : '' }, grade), starRow,
+    h('p.dim', {}, song.level ? `${song.title} · ${levelName(song.level)}` : song.title), h('div.grade', { class: r.accuracy >= 0.88 ? 'gold' : '' }, grade), starRow,
     h('p', {}, h('b', {}, `${Math.round(r.accuracy * 100)}%`), ` accuracy · ${r.score.toLocaleString()} points`, gain.newBest && h('span.pill.gold', {}, 'New best')),
     h('div.tiles', {}, tile('Perfect', r.perfect, '#ffcc4d'), tile('Great', r.great, '#2edbc7'), tile('Good', r.good, '#599eff'), tile(r.mode === 'wait' ? 'Waited' : 'Missed', r.mode === 'wait' ? r.ok : r.misses, '#ff5461'), tile('Wrong', r.wrong, '#ff5461'), tile('Best combo', r.maxCombo, '#fff')),
     h('section.card', {}, h('div.line', {}, h('h3', {}, `+${gain.xp} XP`), gain.leveledUp && h('span.pill.gold', {}, `Level ${gain.level}!`)), gain.gains.map(([label, xp]) => h('div.line', {}, h('span', {}, label), h('small', {}, `+${xp}`)))),
@@ -316,7 +325,7 @@ function results(song, o, r, gain) {
     r.trouble.length > 0 && h('section.card', {}, h('h3', {}, 'Worth another look'), r.trouble.map((bar) => h('button.row', { onclick: () => {
       const m = bar - first, last = measureStarts(song).length - 1;
       const practice = { ...o, mode: 'wait', tempo: Math.min(o.tempo, 0.75), bars: [Math.max(0, m - 1), Math.min(last, m + 1)], speedUp: true };
-      lastOptions.set(song.id, practice);
+      lastOptions.set((song.of ?? song).id, practice);
       begin(song, practice);
     } }, h('span.grow', {}, `Bar ${bar}`), h('small', {}, 'Practise it'), icon('chevron', 18)))),
     h('div.dock.two', {}, h('button.secondary', { onclick: () => home() }, 'Done'), h('button.primary', { onclick: () => begin(song, o) }, 'Play again'))));
@@ -328,7 +337,7 @@ function progress() {
   const tile = (label, value) => h('div.tile', {}, h('b', {}, String(value)), h('small', {}, label));
   return [
     h('header.brand', {}, h('h1', {}, 'Progress')),
-    h('div.tiles', {}, tile('Stars', totalStars(profile)), tile('Day streak', currentStreak(profile)), tile('Longest streak', profile.longestStreak), tile('Minutes played', Math.round(profile.seconds / 60)), tile('Notes hit', profile.notesHit.toLocaleString()), tile('Songs finished', Object.keys(profile.bests).length)),
+    h('div.tiles', {}, tile('Stars', totalStars(profile)), tile('Day streak', currentStreak(profile)), tile('Longest streak', profile.longestStreak), tile('Minutes played', Math.round(profile.seconds / 60)), tile('Notes hit', profile.notesHit.toLocaleString()), tile('Songs finished', songsPlayed(profile))),
     h('section', {}, h('h2', {}, 'Achievements'), h('div.list', {}, ACHIEVEMENTS.map((a) => h('div.song', { class: profile.achievements[a.id] ? '' : 'off' }, h('span.disc', {}, a.icon), h('span.grow', {}, h('b', {}, a.title), h('small', {}, a.detail)), h('small', {}, `${a.xp} XP`))))),
   ];
 }

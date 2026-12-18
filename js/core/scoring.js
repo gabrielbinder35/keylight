@@ -58,7 +58,18 @@ export const newProfile = () => ({
 export const xpForLevel = (l) => (l > 1 ? Math.round(120 * (l - 1) ** 1.55) : 0);
 export function levelFor(xp) { let l = 1; while (xpForLevel(l + 1) <= xp && l < 200) l++; return l; }
 export const levelTitle = (l) => (l < 3 ? 'Newcomer' : l < 6 ? 'Apprentice' : l < 10 ? 'Player' : l < 15 ? 'Performer' : l < 22 ? 'Virtuoso' : l < 30 ? 'Maestro' : 'Legend');
-export const totalStars = (p) => Object.values(p.bests).reduce((s, b) => s + b.stars, 0);
+/** Best results by song. Easier versions are saved as "id~level"; a song counts once, with its most stars. */
+function bestBySong(p) {
+  const out = new Map();
+  for (const [id, b] of Object.entries(p.bests)) {
+    const song = id.split('~')[0];
+    if (b.stars >= (out.get(song)?.stars ?? -1)) out.set(song, b);
+  }
+  return out;
+}
+export const bestOf = (p, id) => bestBySong({ bests: Object.fromEntries(['', '~beginner', '~intermediate'].map((l) => id + l).filter((k) => p.bests[k]).map((k) => [k, p.bests[k]])) }).get(id);
+export const songsPlayed = (p) => bestBySong(p).size;
+export const totalStars = (p) => [...bestBySong(p).values()].reduce((s, b) => s + b.stars, 0);
 
 export const ACHIEVEMENTS = [
   ['first-song', 'First Notes', 'Finish your first song', '🎵', 50],

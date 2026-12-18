@@ -9,6 +9,7 @@ const write = (key, value) => { try { localStorage.setItem(key, JSON.stringify(v
 const DEFAULT_SETTINGS = {
   input: null, // null until chosen: 'midi' | 'mic' | 'touch'
   windows: 'standard', labels: 'all', fingers: true, chords: true, metronome: false, guide: false, echo: false,
+  level: 'original', // skill level last chosen for added songs: 'beginner' | 'intermediate' | 'original'
   hintDelay: 0.9, noteSpeed: 1, volume: 0.8, sensitivity: 0.5, unlockAll: false,
   offsets: { midi: 0, mic: 0.03, touch: 0 }, // seconds of input delay to remove, per input
 };
