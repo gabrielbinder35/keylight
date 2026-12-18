@@ -3,12 +3,13 @@ import { h, icon, stars, segmented, toggle, slider, toast, sheet, clockText } fr
 import { audio, now } from './audio.js';
 import { input } from './input.js';
 import { play } from './play.js';
-import { settings, profile, saveSettings, saveProfile, loadSongs, saveSong, deleteSong } from './store.js';
+import { settings, profile, saveSettings, saveProfile, loadSongs, saveSong, saveSongs, deleteSong } from './store.js';
 import { TIERS, BUILT_IN } from './core/songs.js';
 import { difficulty, difficultyLabel, durationSeconds, keyAt, keyName, measureStarts, measureBeats, timeSigAt, tsName } from './core/music.js';
 import { applyResult, practiced, recordImport, gradeFor, totalStars, levelFor, levelTitle, xpForLevel, currentStreak, dayKey, ACHIEVEMENTS } from './core/scoring.js';
 import { parseMidi, defaultAssignment, songFromMidi } from './core/midifile.js';
 import { importMusicXML } from './core/musicxml.js';
+import { readPack, groupSongs } from './core/pack.js';
 
 const root = document.getElementById('app');
 const isPhone = /iPhone|iPad|Android/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -77,13 +78,26 @@ function journey() {
 
 // ---- Songs and importing ----
 
+const openGroups = new Set();
+
+/** One game or album: its songs are drawn when it is opened. */
+function songGroup([name, songs]) {
+  const list = h('div.list'), done = songs.filter((s) => profile.bests[s.id]?.stars).length;
+  const draw = () => { if (!list.childElementCount) list.append(...songs.map((s) => songRow(s))); };
+  if (openGroups.has(name)) draw();
+  return h('details.group', { open: openGroups.has(name), ontoggle: (e) => { if (e.currentTarget.open) { openGroups.add(name); draw(); } else openGroups.delete(name); } },
+    h('summary', {}, h('span.grow', {}, h('b', {}, name), h('small', {}, `${songs.length} ${songs.length === 1 ? 'song' : 'songs'}${done ? ` · ${done} played` : ''}`)), icon('chevron', 18)), list);
+}
+
 function songsScreen() {
+  const single = imported.filter((s) => !s.group), groups = groupSongs(imported);
   const picker = h('input', { type: 'file', multiple: true, hidden: true, onchange: () => { importFiles([...picker.files]); picker.value = ''; } });
   return [
     h('header.brand', {}, h('h1', {}, 'Songs')), picker,
-    h('button.drop', { onclick: () => picker.click() }, icon('plus', 26), h('span.grow', {}, h('b', {}, 'Add a song'), h('small', {}, 'MIDI (.mid) or MusicXML (.musicxml, .mxl) file'))),
+    h('button.drop', { onclick: () => picker.click() }, icon('plus', 26), h('span.grow', {}, h('b', {}, 'Add songs'), h('small', {}, 'MIDI (.mid), MusicXML (.musicxml, .mxl) or a Keylight song file'))),
     h('p.dim.tip', {}, 'To find one, search the web for the song name plus "piano MIDI". Solo piano versions work best.'),
-    imported.length ? h('section', {}, h('h2', {}, 'My songs'), h('div.list', {}, imported.map((s) => songRow(s)))) : null,
+    single.length ? h('section', {}, h('h2', {}, 'My songs'), h('div.list', {}, single.map((s) => songRow(s)))) : null,
+    groups.length ? h('section', {}, h('h2', {}, 'Collections'), h('div.list', {}, groups.map(songGroup))) : null,
     h('section', {}, h('h2', {}, 'Included'), h('div.list', {}, BUILT_IN.map((s) => {
       const tier = TIERS.find((t) => t.songs.includes(s));
       return songRow(s, { locked: !settings.unlockAll && totalStars(profile) < tier.stars });
@@ -101,11 +115,35 @@ async function addSong(song) {
   toast(got.length ? `Added. ${got[0].icon} ${got[0].title} +${got[0].xp} XP` : `Added ${song.title}`);
 }
 
+/** Adds a whole song file at once. Songs from the same file added earlier are updated, and keep their scores. */
+function addPack({ name, songs }) {
+  const groups = groupSongs(songs), here = new Set(imported.map((s) => s.id)), again = songs.filter((s) => here.has(s.id)).length;
+  const close = sheet(`Add ${songs.length} songs?`,
+    h('p.dim', {}, name, again ? `. ${again} are already here and will be updated. Your scores stay.` : '. Your scores and other songs stay as they are.'),
+    h('ul.contents', {}, groups.map(([g, list]) => h('li', {}, h('span.grow', {}, g), h('small', {}, String(list.length))))),
+    h('button.primary', { onclick: async () => {
+      try {
+        await saveSongs(songs);
+        imported = await loadSongs();
+        if (!here.size) { recordImport(profile); saveProfile(); }
+        close();
+        home('songs');
+        toast(`Added ${songs.length} songs`);
+      } catch (e) { console.warn(e); toast('The songs could not be saved. The phone may be out of space.'); }
+    } }, 'Add songs'));
+}
+
 async function importFiles(files) {
   for (const file of files) {
     try {
       const bytes = new Uint8Array(await file.arrayBuffer()), title = cleanTitle(file.name);
       const head = String.fromCharCode(...bytes.subarray(0, 4));
+      if (head[0] === '{') {
+        let data;
+        try { data = JSON.parse(new TextDecoder().decode(bytes)); } catch { throw new Error('This song file is damaged.'); }
+        if (data.profile) return restore(file);
+        return addPack(readPack(data));
+      }
       if (head === 'MThd' || head === 'RIFF') {
         const midi = parseMidi(bytes);
         if (files.length === 1) return chooseTracks(midi, title);

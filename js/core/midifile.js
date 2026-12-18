@@ -46,25 +46,27 @@ export function parseMidi(data) {
   const tpq = Math.max(1, division);
   const out = { tpq, tracks: [], notes: [], tempos: [], timeSigs: [], keys: [], markers: [], title: null };
 
-  while (r.pos + 8 <= bytes.length && out.tracks.length < trackCount + 8) {
+  for (let i = 0; r.pos + 8 <= bytes.length && i < trackCount + 8; i++) {
     const tag = r.tag(), len = r.u32(), end = Math.min(r.pos + len, bytes.length);
-    if (tag === 'MTrk') readTrack(r, end, out);
+    if (tag === 'MTrk') readTrack(r, end, out, i);
     r.pos = end;
   }
   for (const k of ['tempos', 'timeSigs', 'keys']) out[k].sort((a, b) => a.tick - b.tick);
   return out;
 }
 
-function readTrack(r, end, out) {
-  const id = out.tracks.length, notes = [], open = new Map(), channels = new Set();
-  let tick = 0, running = 0, name = '', program = null;
+const FAMILIES = ['Piano', 'Bells', 'Organ', 'Guitar', 'Bass', 'Strings', 'Ensemble', 'Brass', 'Reed', 'Flute', 'Lead', 'Pad', 'Effects', 'World', 'Percussion', 'Sounds'];
+
+function readTrack(r, end, out, index) {
+  const notes = [], open = new Map(), programs = new Map();
+  let tick = 0, running = 0, name = '';
   while (r.pos < end) {
     tick += r.varLen();
     let status = r.u8();
     if (status < 0x80) { r.pos--; status = running; } else if (status < 0xf0) running = status;
     if (status === 0xff) {
       const type = r.u8(), p = r.take(r.varLen());
-      if (type === 0x03) { name = text(p); if (id === 0 && name) out.title ??= name; }
+      if (type === 0x03) { name = text(p); if (index === 0 && name) out.title ??= name; }
       else if (type === 0x06) out.markers.push({ tick, text: text(p) });
       else if (type === 0x51 && p.length === 3) { const us = (p[0] << 16) | (p[1] << 8) | p[2]; if (us) out.tempos.push({ tick, bpm: 6e7 / us }); }
       else if (type === 0x58 && p.length >= 2) out.timeSigs.push({ tick, n: Math.max(1, p[0]), d: 2 ** p[1] });
@@ -77,26 +79,33 @@ function readTrack(r, end, out) {
     if (kind === 0x80 || kind === 0x90) {
       const pitch = r.u8() & 0x7f, vel = r.u8() & 0x7f, key = channel * 128 + pitch;
       if (!open.has(key)) open.set(key, []);
-      if (kind === 0x90 && vel > 0) { open.get(key).push({ tick, vel }); channels.add(channel); }
+      if (kind === 0x90 && vel > 0) open.get(key).push({ tick, vel });
       else {
         const on = open.get(key).shift();
-        if (on && tick > on.tick) notes.push({ track: id, channel, pitch, vel: on.vel, start: on.tick, end: tick });
+        if (on && tick > on.tick) notes.push({ channel, pitch, vel: on.vel, start: on.tick, end: tick });
       }
     } else if (kind === 0xa0 || kind === 0xb0 || kind === 0xe0) r.take(2);
-    else if (kind === 0xc0) program ??= r.u8();
+    else if (kind === 0xc0) { const p = r.u8(); if (!programs.has(channel)) programs.set(channel, p); }
     else if (kind === 0xd0) r.u8();
     else break; // corrupt: skip the rest of this track
   }
   for (const [key, stack] of open) {
-    for (const on of stack) notes.push({ track: id, channel: key >> 7, pitch: key & 127, vel: on.vel, start: on.tick, end: Math.max(on.tick + out.tpq / 2, Math.min(tick, on.tick + out.tpq * 4)) });
+    for (const on of stack) notes.push({ channel: key >> 7, pitch: key & 127, vel: on.vel, start: on.tick, end: Math.max(on.tick + out.tpq / 2, Math.min(tick, on.tick + out.tpq * 4)) });
   }
   // Channel 10 is percussion, whichever track it is in.
-  const pitched = notes.filter((n) => n.channel !== 9);
-  out.tracks.push({
-    id, name: name || `Track ${id + 1}`, count: pitched.length, program,
-    meanPitch: pitched.reduce((s, n) => s + n.pitch, 0) / Math.max(1, pitched.length),
-  });
-  out.notes.push(...pitched);
+  const pitched = notes.filter((n) => n.channel !== 9), used = [...new Set(pitched.map((n) => n.channel))].sort((a, b) => a - b);
+  // Some files put every instrument in one track, told apart only by channel: list each one separately.
+  for (const channel of used.length ? used : [null]) {
+    const mine = pitched.filter((n) => n.channel === channel), id = out.tracks.length;
+    const program = programs.get(channel) ?? (used.length > 1 ? null : [...programs.values()][0] ?? null);
+    const label = name || `Track ${index + 1}`;
+    for (const n of mine) n.track = id;
+    out.tracks.push({
+      id, name: used.length > 1 ? `${label} · ${FAMILIES[(program ?? 0) >> 3]} ${channel + 1}` : label, count: mine.length, program,
+      meanPitch: mine.reduce((sum, n) => sum + n.pitch, 0) / Math.max(1, mine.length),
+    });
+    out.notes.push(...mine);
+  }
 }
 
 const LEFT = /\b(left|lh|l\.h|bass|links)\b/i, RIGHT = /\b(right|rh|r\.h|treble|melody|rechts)\b/i;

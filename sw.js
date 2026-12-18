@@ -1,8 +1,8 @@
 // Keeps a full copy of the app for offline use. Online, the newest files are used.
-const CACHE = 'keylight-v2';
+const CACHE = 'keylight-v3';
 const FILES = ['./', 'manifest.webmanifest', 'css/app.css', 'icons/180.png', 'icons/192.png', 'icons/512.png',
   ...['app', 'audio', 'dom', 'draw', 'input', 'mic-worker', 'mic-worklet', 'play', 'store'].map((f) => `js/${f}.js`),
-  ...['chords', 'detector', 'midifile', 'music', 'musicxml', 'notation', 'planner', 'scoring', 'session', 'songs'].map((f) => `js/core/${f}.js`)];
+  ...['chords', 'detector', 'midifile', 'music', 'musicxml', 'notation', 'pack', 'planner', 'scoring', 'session', 'songs'].map((f) => `js/core/${f}.js`)];
 
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'no-cache' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k.startsWith('keylight-') && k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())));

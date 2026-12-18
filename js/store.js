@@ -37,4 +37,6 @@ async function run(mode, fn) {
 }
 export const loadSongs = async () => (await run('readonly', (s) => s.getAll())).sort((a, b) => b.createdAt - a.createdAt);
 export const saveSong = (song) => { navigator.storage?.persist?.().catch(() => {}); return run('readwrite', (s) => s.put(song)); };
+/** Saves many songs together: either all of them are stored or none. */
+export const saveSongs = (songs) => { navigator.storage?.persist?.().catch(() => {}); return run('readwrite', (s) => songs.map((song) => s.put(song)).at(-1)); };
 export const deleteSong = (id) => run('readwrite', (s) => s.delete(id));

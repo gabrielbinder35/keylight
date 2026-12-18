@@ -47,6 +47,16 @@ svg { flex: none; display: block; }
 .song, .drop { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 64px; padding: 10px 14px; background: var(--surface); border-radius: 18px; }
 .song:disabled, .song.off { opacity: .5; cursor: default; }
 .song[aria-pressed=true] { box-shadow: inset 0 0 0 2px var(--teal); }
+.group { background: var(--surface); border-radius: 18px; }
+.group summary { display: flex; align-items: center; gap: 14px; min-height: 60px; padding: 10px 16px; cursor: pointer; list-style: none; }
+.group summary::-webkit-details-marker { display: none; }
+.group summary small, .contents small { color: var(--dim); }
+.group[open] > summary svg { transform: rotate(90deg); }
+.group .list { padding: 0 8px 8px; }
+.group .song { background: var(--high); }
+.group .disc { background: var(--surface); }
+.contents { list-style: none; margin: 0; padding: 0; max-height: 40vh; overflow-y: auto; }
+.contents li { display: flex; gap: 12px; padding: 7px 0; }
 .drop { background: rgba(89, 158, 255, .14); color: #cfe1ff; }
 .drop small { color: #a9c3ee; }
 .disc { width: 40px; height: 40px; border-radius: 13px; display: grid; place-items: center; background: var(--high); font-weight: 800; flex: none; }
